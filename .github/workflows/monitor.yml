@@ -1,0 +1,54 @@
+# Наблюдение за plantime.org снаружи. Скрипт проверок — monitor.mjs (без секретов; копия deploy/monitor.mjs из приватного репозитория PlanTime).
+#   каждые 15 минут — /health (200, ok, база, напоминания < 300 с, копия вне сервера < 30 ч), главная страница,
+#                      старый адрес API plantime.duckdns.org;
+#   по понедельникам  — срок сертификатов plantime.org и plantime.duckdns.org (> 14 дней) и домена (> 30 дней).
+# Каждая проверка повторяется 3 раза с паузой 30 с. При сбое запуск падает, причины — в сводке запуска,
+# GitHub присылает владельцу письмо о неудачном запуске (Settings → Notifications → Actions).
+# Расписание работает только из ветки по умолчанию (main). Вручную: Actions → Monitor → Run workflow.
+name: Monitor
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+    - cron: '17 5 * * 1' # понедельник, 10:17 по Алматы
+  workflow_dispatch:
+    inputs:
+      check:
+        description: 'Что проверить'
+        type: choice
+        options: [all, health, tls]
+        default: all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: monitor-${{ github.event.schedule || 'manual' }}
+  cancel-in-progress: false
+
+jobs:
+  health:
+    name: Доступность
+    if: github.event.schedule == '*/15 * * * *' || (github.event_name == 'workflow_dispatch' && inputs.check != 'tls')
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - name: Проверки
+        run: node monitor.mjs health
+
+  tls:
+    name: Сертификаты и домен
+    if: github.event.schedule == '17 5 * * 1' || (github.event_name == 'workflow_dispatch' && inputs.check != 'health')
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - name: Проверки
+        run: node monitor.mjs tls
